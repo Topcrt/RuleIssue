@@ -1,0 +1,1318 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>项目地图 · 物理建模器</title>
+<style>
+  :root {
+    --bg: #06080c;
+    --panel: #0e131b;
+    --line: rgba(255, 255, 255, 0.10);
+    --line-strong: rgba(255, 255, 255, 0.20);
+    --text: #e8eef7;
+    --muted: #8b97a8;
+    --cyan: #35e6d0;
+    --violet: #7c6bff;
+    --amber: #ffb454;
+    --font: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Segoe UI", system-ui, sans-serif;
+    --mono: "SFMono-Regular", Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .bar {
+    position: relative;
+    z-index: 20;
+    height: 58px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 0 18px;
+    background: rgba(6, 8, 12, 0.86);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(12px);
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    font-weight: 650;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .brand small {
+    color: var(--muted);
+    font-weight: 400;
+    font-size: 12px;
+    padding-left: 10px;
+    border-left: 1px solid var(--line-strong);
+  }
+
+  .search {
+    position: relative;
+    flex: 0 1 300px;
+    display: flex;
+    align-items: center;
+  }
+  .search input {
+    width: 100%;
+    height: 34px;
+    padding: 0 12px 0 32px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    outline: 0;
+  }
+  .search input:focus { border-color: var(--cyan); }
+  .search input::placeholder { color: #6b7686; }
+  .search .icon {
+    position: absolute;
+    left: 11px;
+    color: var(--muted);
+    font-size: 13px;
+    pointer-events: none;
+  }
+  .search .count {
+    position: absolute;
+    right: 10px;
+    font-size: 11px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .tools {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  button {
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    padding: 6px 11px;
+    cursor: pointer;
+    transition: color .15s, border-color .15s, background .15s;
+    white-space: nowrap;
+  }
+  button:hover { color: var(--cyan); border-color: rgba(53, 230, 208, .55); background: rgba(53, 230, 208, .06); }
+  button:active { transform: translateY(1px); }
+
+  /* ---------- 画布 ---------- */
+  #viewport {
+    position: relative;
+    height: calc(100vh - 58px);
+    overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    overscroll-behavior: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background:
+      radial-gradient(50% 40% at 15% 0%, rgba(53, 230, 208, 0.07), transparent 60%),
+      radial-gradient(45% 40% at 85% 0%, rgba(124, 107, 255, 0.09), transparent 60%),
+      linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px) 0 0 / 56px 56px,
+      linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px) 0 0 / 56px 56px;
+  }
+  #viewport.dragging { cursor: grabbing; }
+
+  #stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    text-rendering: geometricPrecision;
+  }
+
+  #edges {
+    position: absolute;
+    left: 0;
+    top: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  #edges path { fill: none; stroke-width: 1.7; }
+
+  /* ---------- 节点 ---------- */
+  .node {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    background: rgba(13, 18, 26, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
+    padding: 0 12px 0 10px;
+    cursor: grab;
+    user-select: none;
+    transition: box-shadow .16s ease, border-color .16s ease, opacity .18s ease;
+    box-shadow: 0 10px 26px -22px rgba(0, 0, 0, .95);
+  }
+  .node:hover {
+    border-color: rgba(255, 255, 255, 0.26);
+    box-shadow: 0 14px 32px -20px rgba(0, 0, 0, .95);
+  }
+  .node.dragging { cursor: grabbing; }
+
+  .node .bar {
+    flex: 0 0 3px;
+    width: 3px;
+    height: 18px;
+    align-self: center;
+    margin: 0 10px 0 0;
+    border-radius: 2px;
+    background: var(--c, #8b97a8);
+    opacity: .85;
+  }
+  .node.kind-root .bar,
+  .node.kind-branch .bar { height: 26px; width: 4px; flex-basis: 4px; }
+
+  .node .body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    padding: 4px 0;
+  }
+
+  .node .title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .node .sub {
+    font-size: 10.5px;
+    line-height: 1.3;
+    color: var(--muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .node.kind-root {
+    border-radius: 15px;
+    background: linear-gradient(135deg, rgba(53, 230, 208, .14), rgba(124, 107, 255, .14)), var(--panel);
+    border-color: rgba(53, 230, 208, .45);
+    padding: 0 18px 0 12px;
+  }
+  .node.kind-root .title { font-size: 20px; font-weight: 700; -webkit-line-clamp: 1; }
+  .node.kind-root .sub { font-size: 12px; }
+
+  .node.kind-branch { padding: 0 14px 0 9px; }
+  .node.kind-branch .title { font-size: 16px; font-weight: 650; -webkit-line-clamp: 1; }
+
+  .node.kind-topic .title { font-size: 13px; font-weight: 600; }
+  .node.kind-leaf .title { font-size: 12.2px; color: #c9d4e2; }
+  .node.kind-leaf { background: rgba(11, 15, 22, 0.92); }
+
+  .node.note .title { font-style: italic; color: var(--amber); }
+  .node.note { border-style: dashed; }
+
+  .node.hit {
+    border-color: var(--cyan) !important;
+    box-shadow: 0 0 0 2px rgba(53, 230, 208, .45), 0 12px 30px -16px rgba(0, 0, 0, .9);
+  }
+
+  .node .dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: 1px;
+    background: var(--muted);
+  }
+  .node.status-done .dot { background: #43e08a; }
+  .node.status-doing .dot { background: var(--amber); }
+  .node.status-plan .dot { background: #6b7686; }
+
+  .node .badge {
+    position: absolute;
+    top: -7px;
+    right: -6px;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1;
+    padding: 3px 5px;
+    border-radius: 6px;
+    background: #0f151e;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #7f8b9c;
+  }
+  .node .badge[hidden] { display: none; }
+  .node[hidden] { display: none; }
+  .node.kind-root .bar { display: none; }
+
+  /* ---------- 角标工具 ---------- */
+  .zoombar {
+    position: absolute;
+    right: 16px;
+    bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 5;
+  }
+  .zoombar button {
+    width: 36px;
+    height: 34px;
+    padding: 0;
+    font-size: 15px;
+    background: rgba(10, 14, 20, .85);
+  }
+
+  .legend {
+    position: absolute;
+    left: 16px;
+    bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: rgba(10, 14, 20, .72);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 7px 14px;
+    z-index: 5;
+    backdrop-filter: blur(8px);
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i {
+    width: 8px; height: 8px; border-radius: 50%;
+    display: inline-block;
+  }
+  .legend .hint { border-left: 1px solid var(--line-strong); padding-left: 14px; }
+
+  #stats {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    z-index: 6;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.7;
+    color: #9fb0c4;
+    background: rgba(10, 14, 20, .9);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    padding: 8px 12px;
+    white-space: pre;
+  }
+  #stats[hidden] { display: none; }
+
+  @media (max-width: 900px) {
+    .brand small, .search .count { display: none; }
+    .tools button { padding: 5px 8px; font-size: 11.5px; }
+    .legend { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="brand">项目地图 <small>物理建模器 · 主旨 / 过程 / 未来</small></div>
+
+  <label class="search">
+    <span class="icon" aria-hidden="true">⌕</span>
+    <input id="search" type="search" placeholder="搜索节点：3D / 社区 / 阿基米德" autocomplete="off" />
+    <span class="count" id="hit-count"></span>
+  </label>
+
+  <div class="tools">
+    <button id="btn-fit" type="button">适应窗口</button>
+    <button id="btn-expand" type="button">展开全部</button>
+    <button id="btn-collapse" type="button">收起全部</button>
+    <button id="btn-reset" type="button">重置布局</button>
+    <button id="btn-png" type="button">导出 PNG</button>
+    <button id="btn-print" type="button">打印</button>
+  </div>
+</header>
+
+<main id="viewport">
+  <div id="stage">
+    <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:#35e6d0"></i>主旨</span>
+    <span><i style="background:#7c6bff"></i>过程</span>
+    <span><i style="background:#ffb454"></i>未来</span>
+    <span><i style="background:#ff6b6b"></i>问题</span>
+    <span class="hint">拖动平移 · 滚轮缩放 · 单击折叠 · 适应窗口看全图</span>
+  </div>
+
+  <div class="zoombar">
+    <button id="zoom-in" type="button" aria-label="放大">＋</button>
+    <button id="zoom-out" type="button" aria-label="缩小">－</button>
+    <button id="zoom-100" type="button" aria-label="重置缩放">1:1</button>
+  </div>
+
+  <div id="stats" hidden></div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  /* =========================================================
+     1. 数据：一棵树，节点会按层级自动配色与定字号
+     ========================================================= */
+  var MAP = {
+    label: "物理建模器",
+    sub: "让每道题都能「跑起来」",
+    children: [
+      {
+        label: "主旨 · 为什么做",
+        status: "done",
+        children: [
+          { label: "愿景：把「看懂答案」变成「看懂过程」" },
+          {
+            label: "三个痛点",
+            children: [
+              { label: "公式只能靠想象，看不到过程" },
+              { label: "配图是死的，改一个数就失效" },
+              { label: "答案只给数字，不知道对错" }
+            ]
+          },
+          {
+            label: "三重价值",
+            children: [
+              { label: "看懂：现象可视化", status: "done" },
+              { label: "验证：参数可调、任意时刻可查", status: "done" },
+              { label: "迁移：从看题到自己出题", status: "plan" }
+            ]
+          },
+          {
+            label: "设计信条（已落地）",
+            children: [
+              { label: "模型与答案同源：同一套解析解" },
+              { label: "本地优先，题目不出本机" },
+              { label: "看不懂就直说：不支持的目标量明确提示" },
+              { label: "零依赖，双击即开" }
+            ]
+          },
+          { label: "北极星：从粘贴到看懂 ≤ 3 分钟" }
+        ]
+      },
+      {
+        label: "过程 · 怎么走到现在",
+        status: "done",
+        children: [
+          { label: "B0 起点：静态介绍页「模型实验室」" },
+          {
+            label: "B1 骨架：单页滚动 + 六类场景",
+            status: "done",
+            children: [
+              { label: "匀变速 / 刹车" },
+              { label: "斜面滑块" },
+              { label: "平抛 / 斜抛" },
+              { label: "弹簧振子" },
+              { label: "匀速圆周" },
+              { label: "函数图像" }
+            ]
+          },
+          {
+            label: "B2 解析",
+            status: "done",
+            children: [
+              { label: "规则引擎：单位、实体、约束" },
+              { label: "所求量右端优先 + 长词优先" },
+              { label: "一问多求，可点标签切换" },
+              { label: "可选大模型增强（DeepSeek Key）" }
+            ]
+          },
+          {
+            label: "B3 仿真",
+            status: "done",
+            children: [
+              { label: "解析解驱动：任意时刻精确" },
+              { label: "时间轴 / 循环区间 / 关键事件" },
+              { label: "矢量、轨迹、比例尺" }
+            ]
+          },
+          {
+            label: "B4 解答",
+            status: "done",
+            children: [
+              { label: "已知 → 分析 → 列式 → 代入 → 结果 → 校验" },
+              { label: "数值与模型同源" }
+            ]
+          },
+          {
+            label: "B5 体验迭代",
+            status: "doing",
+            children: [
+              { label: "导入区自动伸缩 + 一键清空" },
+              { label: "按需运行：函数题只画图" },
+              { label: "多图谱 + 关系图（v-x、E-x…）" },
+              { label: "防抖动：固定网格、限帧刷新" }
+            ]
+          },
+          {
+            label: "B6 技术底座",
+            children: [
+              { label: "Canvas 2D 渲染" },
+              { label: "安全表达式解析（无 eval）" },
+              { label: "DecompressionStream 读 docx" },
+              { label: "可选本地代理" }
+            ]
+          },
+          {
+            label: "B7 质量",
+            status: "done",
+            children: [
+              { label: "74 项自测全绿" },
+              { label: "无头浏览器逐页截图核对" }
+            ]
+          }
+        ]
+      },
+      {
+        label: "未来 · 往哪走",
+        status: "plan",
+        children: [
+          {
+            label: "C1 模型广度",
+            status: "plan",
+            children: [
+              { label: "力学：碰撞、连接体、传送带" },
+              { label: "电磁：场线、带电粒子、电路" },
+              { label: "热学 / 光学 / 振动波" },
+              { label: "天体与相对论示意" }
+            ]
+          },
+          {
+            label: "C2 3D 建模",
+            status: "plan",
+            children: [
+              { label: "立体斜面与刚体翻滚" },
+              { label: "场与流线：电磁、流体" },
+              { label: "「走进模型」第一人称" },
+              { label: "技术：Three.js / WebGPU" }
+            ]
+          },
+          {
+            label: "C3 社区",
+            status: "plan",
+            children: [
+              { label: "自主建模：参数面板 → 生成模型" },
+              { label: "出题：模板 + 参数随机 + 答案校验" },
+              { label: "发布与浏览别人的题" },
+              { label: "评论 / 收藏 / 改编 fork" },
+              { label: "周榜与挑战赛" }
+            ]
+          },
+          {
+            label: "C4 历史实验复现",
+            status: "plan",
+            children: [
+              { label: "阿基米德 · 浴缸溢水（浮力与排水）" },
+              { label: "伽利略 · 斜面计时" },
+              { label: "卡文迪许 · 扭秤" },
+              { label: "傅科 · 摆" },
+              { label: "牛顿 · 棱镜分光" },
+              { label: "呈现：场景 + 参数 + 旁白 + 关键帧" },
+              { label: "注：你说的「哥德巴赫洗澡」应为阿基米德，命名待核对", note: true }
+            ]
+          },
+          {
+            label: "C5 平台",
+            status: "plan",
+            children: [
+              { label: "移动端 / 触屏" },
+              { label: "导出图片与 PDF" },
+              { label: "无障碍与多语言" },
+              { label: "教师模式：课堂投屏、题目包" }
+            ]
+          },
+          {
+            label: "C6 里程碑",
+            children: [
+              { label: "v1 单题闭环（现在）", status: "done" },
+              { label: "v2 多模型 + 社区原型" },
+              { label: "v3 3D + 历史实验" },
+              { label: "v4 开放平台" }
+            ]
+          }
+        ]
+      },
+      {
+        label: "问题 · 待解决",
+        status: "doing",
+        children: [
+          {
+            label: "能力边界",
+            status: "doing",
+            children: [
+              { label: "解析只覆盖 6 类机理，新题型直接拒绝" },
+              { label: "AI 只做解析，不做解题与现场建模" },
+              { label: "解答是模板拼装，换个问法就可能不支持" },
+              { label: "没有通用引擎：每加一类机理都要写代码" }
+            ]
+          },
+          {
+            label: "工程质量",
+            status: "doing",
+            children: [
+              { label: "API 失败被静默吞掉：CORS / 401 / 超时都看不见" },
+              { label: "缺校验层：参数、单位、受力合法性没检查" },
+              { label: "错误答案看起来像对的，需要数值回代" },
+              { label: "画布与解答是两套实现，改动要同步" }
+            ]
+          },
+          {
+            label: "成本与合规",
+            status: "plan",
+            children: [
+              { label: "免费额度不稳定：限流、模型下架、无 SLA" },
+              { label: "免费 API 可能用输入训练，隐私边界要写明" },
+              { label: "模型权重与教学素材的许可证要逐个核对" },
+              { label: "3D / 电磁 / 热学尚未覆盖" }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  /* =========================================================
+     2. 基础设置
+     ========================================================= */
+  var COL = 280;          // 每层横向间距
+  var VGAP = 12;          // 叶节点纵向间距
+  var WIDTH = { root: 340, branch: 220, topic: 250, leaf: 280 };
+  var HEIGHT = { root: 64, branch: 48, topic: 46, leaf: 42 };
+  var COLORS = ["#35e6d0", "#7c6bff", "#ffb454", "#ff6b6b"];
+
+  var viewport = document.getElementById("viewport");
+  var stage = document.getElementById("stage");
+  var svg = document.getElementById("edges");
+  var statsBox = document.getElementById("stats");
+
+  var nodes = [];
+  var byId = {};
+  var root = null;
+  var cursor = 0;
+  var view = { x: 0, y: 0, k: 1 };
+  var hits = [];
+  var hitIndex = -1;
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function rgba(hex, a) {
+    var h = hex.replace("#", "");
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+  }
+
+  /* =========================================================
+     3. 建树
+     ========================================================= */
+  function build(node, parent, depth, color, index, side) {
+    node.id = "n" + index.v++;
+    node.parent = parent;
+    node.depth = depth;
+    node.color = color;
+    node.side = side || 0;
+    node.collapsed = false;
+    node.dx = 0;
+    node.dy = 0;
+    node.kind = depth === 0 ? "root" : depth === 1 ? "branch" : depth === 2 ? "topic" : "leaf";
+    node.children = node.children || [];
+
+    nodes.push(node);
+    byId[node.id] = node;
+
+    node.children.forEach(function (child, i) {
+      var col = depth === 0 ? COLORS[i % COLORS.length] : color;
+      /* 一级分支左右交替，整张图更矮、更均衡 */
+      var s = depth === 0 ? (i % 2 === 0 ? 1 : -1) : (side || 0);
+      build(child, node, depth + 1, col, index, s);
+    });
+  }
+
+  /* =========================================================
+     4. 渲染节点
+     ========================================================= */
+  function createElements() {
+    nodes.forEach(function (n) {
+      var el = document.createElement("div");
+      el.className = "node kind-" + n.kind;
+      if (n.status) el.classList.add("status-" + n.status);
+      if (n.note) el.classList.add("note");
+      el.dataset.id = n.id;
+      el.style.width = (WIDTH[n.kind] || 290) + "px";
+      el.style.height = (HEIGHT[n.kind] || 44) + "px";
+      el.style.setProperty("--c", n.color);
+      el.style.borderColor = rgba(n.color, n.kind === "branch" || n.kind === "root" ? 0.42 : 0.15);
+      if (n.kind === "branch") {
+        el.style.background = "linear-gradient(" + (n.side > 0 ? "90deg" : "270deg") + ", " +
+          rgba(n.color, 0.13) + ", rgba(13,18,26,0.92))";
+      }
+
+      var html = '<span class="bar"></span><span class="body">';
+      html += '<span class="title">' + (n.status ? '<i class="dot"></i>' : "") + esc(n.label) + "</span>";
+      if (n.sub) html += '<span class="sub">' + esc(n.sub) + "</span>";
+      html += "</span>";
+      if (n.children.length) html += '<span class="badge" hidden></span>';
+
+      el.innerHTML = html;
+      stage.appendChild(el);
+      n.el = el;
+      n.w = WIDTH[n.kind] || 290;
+      n.h = HEIGHT[n.kind] || 44;
+    });
+  }
+
+  /* =========================================================
+     5. 布局
+     ========================================================= */
+  function markVisible(n, visible) {
+    n.visible = visible;
+    if (!visible) {
+      n.children.forEach(function (c) { markVisible(c, false); });
+      return;
+    }
+    n.children.forEach(function (c) {
+      markVisible(c, !n.collapsed);
+    });
+  }
+
+  function place(n, cursors) {
+    if (!n.visible) return;
+
+    var kids = n.children.filter(function (c) { return c.visible; });
+    var key = n.side > 0 ? "r" : "l";
+
+    if (!kids.length) {
+      n.y = cursors[key];
+      cursors[key] += n.h + VGAP;
+    } else {
+      kids.forEach(function (k) { place(k, cursors); });
+      var first = kids[0];
+      var last = kids[kids.length - 1];
+      var center = (first.y + first.h / 2 + last.y + last.h / 2) / 2;
+      n.y = center - n.h / 2;
+    }
+
+    n.x = n.side > 0 ? n.depth * COL : -(n.depth * COL) - n.w;
+    n.px = n.x + n.dx;
+    n.py = n.y + n.dy;
+  }
+
+  function relayout() {
+    markVisible(root, true);
+
+    var cursors = { r: 0, l: 0 };
+    var tops = [];
+    var bottoms = [];
+
+    root.children.forEach(function (b) {
+      if (!b.visible) return;
+      place(b, cursors);
+      tops.push(b.y);
+      bottoms.push(b.y + b.h);
+    });
+
+    var top = tops.length ? Math.min.apply(null, tops) : 0;
+    var bottom = bottoms.length ? Math.max.apply(null, bottoms) : 0;
+
+    root.y = (top + bottom) / 2 - root.h / 2;
+    root.x = -root.w / 2;
+    root.px = root.x + root.dx;
+    root.py = root.y + root.dy;
+
+    /* 统一平移，让整张图的包围盒从 (0,0) 开始 */
+    var minX = Infinity;
+    var minY = Infinity;
+    nodes.forEach(function (n) {
+      if (!n.visible) return;
+      if (n.px < minX) minX = n.px;
+      if (n.py < minY) minY = n.py;
+    });
+    if (!isFinite(minX)) { minX = 0; minY = 0; }
+
+    nodes.forEach(function (n) {
+      if (!n.visible) return;
+      n.px -= minX;
+      n.py -= minY;
+    });
+
+    applyPositions();
+    drawEdges();
+    updateStats();
+  }
+
+  function applyPositions() {
+    nodes.forEach(function (n) {
+      if (!n.el) return;
+      n.el.hidden = !n.visible;
+      if (!n.visible) return;
+
+      n.el.style.left = n.px + "px";
+      n.el.style.top = n.py + "px";
+
+      var badge = n.el.querySelector(".badge");
+      if (badge) {
+        if (n.collapsed && n.children.length) {
+          var count = countDesc(n);
+          badge.hidden = false;
+          badge.textContent = "+" + count;
+        } else {
+          badge.hidden = true;
+        }
+      }
+    });
+  }
+
+  function countDesc(n) {
+    var c = 0;
+    n.children.forEach(function (k) { c += 1 + countDesc(k); });
+    return c;
+  }
+
+  function drawEdges() {
+    var groups = {};
+
+    nodes.forEach(function (n) {
+      if (!n.visible || !n.parent || !n.parent.visible || n.parent.collapsed) return;
+
+      var p = n.parent;
+      var right = n.side > 0;
+      var x1 = right ? p.px + p.w : p.px;
+      var x2 = right ? n.px : n.px + n.w;
+      var y1 = p.py + p.h / 2;
+      var y2 = n.py + n.h / 2;
+      var mx = (x1 + x2) / 2;
+
+      var seg = "M" + x1 + "," + y1 + " C" + mx + "," + y1 + " " + mx + "," + y2 + " " + x2 + "," + y2 + " ";
+      groups[n.color] = (groups[n.color] || "") + seg;
+    });
+
+    var out = "";
+    Object.keys(groups).forEach(function (color) {
+      out += '<path d="' + groups[color] + '" stroke="' + rgba(color, 0.55) + '"></path>';
+    });
+    svg.innerHTML = out;
+  }
+
+  /* =========================================================
+     6. 视图变换
+     ========================================================= */
+  function applyView() {
+    stage.style.transform =
+      "translate(" + Math.round(view.x) + "px," + Math.round(view.y) + "px) scale(" + view.k + ")";
+  }
+
+  function bounds() {
+    var w = 0, h = 0;
+    nodes.forEach(function (n) {
+      if (!n.visible) return;
+      w = Math.max(w, n.px + n.w);
+      h = Math.max(h, n.py + n.h);
+    });
+    return { w: w, h: h };
+  }
+
+  function fit() {
+    var vp = viewport.getBoundingClientRect();
+    var b = bounds();
+    var pad = 40;
+    var k = Math.min((vp.width - pad * 2) / b.w, (vp.height - pad * 2) / b.h, 1);
+    k = Math.max(0.15, Math.round(k * 20) / 20);
+    view = {
+      k: k,
+      x: (vp.width - b.w * k) / 2,
+      y: (vp.height - b.h * k) / 2
+    };
+    applyView();
+    updateStats();
+  }
+
+  /* 首屏按 100% 显示，保证字清晰；想看全图点「适应窗口」 */
+  function fitReadable() {
+    var vp = viewport.getBoundingClientRect();
+    var b = bounds();
+
+    if (b.w > vp.width - 40) { fit(); return; }
+
+    view.k = 1;
+    view.x = Math.max(24, Math.round((vp.width - b.w) / 2));
+    view.y = 20;
+    applyView();
+    updateStats();
+  }
+
+  function zoomAt(factor, cx, cy) {
+    var next = Math.min(2.5, Math.max(0.3, view.k * factor));
+    if (next === view.k) return;
+    view.x = cx - ((cx - view.x) * next) / view.k;
+    view.y = cy - ((cy - view.y) * next) / view.k;
+    view.k = next;
+    applyView();
+  }
+
+  /* =========================================================
+     7. 交互：平移 / 缩放 / 拖节点 / 折叠
+     ========================================================= */
+  var pan = null;
+  var drag = null;
+
+  viewport.addEventListener("pointerdown", function (e) {
+    if (e.target.closest(".node") || e.target.closest("button") || e.target.closest("input")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    e.preventDefault();
+    pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+    viewport.classList.add("dragging");
+    viewport.setPointerCapture(e.pointerId);
+  });
+
+  viewport.addEventListener("pointermove", function (e) {
+    if (!pan) return;
+    view.x = pan.vx + (e.clientX - pan.x);
+    view.y = pan.vy + (e.clientY - pan.y);
+    applyView();
+  });
+
+  function endPan() {
+    pan = null;
+    viewport.classList.remove("dragging");
+  }
+  viewport.addEventListener("pointerup", endPan);
+  viewport.addEventListener("pointercancel", endPan);
+
+  viewport.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    var rect = viewport.getBoundingClientRect();
+    var cx = e.clientX - rect.left;
+    var cy = e.clientY - rect.top;
+    var factor = Math.exp(-e.deltaY * 0.0015);
+    zoomAt(factor, cx, cy);
+  }, { passive: false });
+
+  /* 节点：拖动微调，单击折叠 */
+  stage.addEventListener("pointerdown", function (e) {
+    var el = e.target.closest(".node");
+    if (!el) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    e.preventDefault();
+
+    var node = byId[el.dataset.id];
+    if (!node) return;
+
+    drag = {
+      node: node,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+      el: el
+    };
+    el.classList.add("dragging");
+    el.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+  });
+
+  stage.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+
+    var dx = e.clientX - drag.lastX;
+    var dy = e.clientY - drag.lastY;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+
+    drag.moved = true;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+
+    drag.node.dx += dx / view.k;
+    drag.node.dy += dy / view.k;
+
+    applyPositions();
+    drawEdges();
+  });
+
+  function endDrag() {
+    if (!drag) return;
+    drag.el.classList.remove("dragging");
+    drag.el.dataset.moved = drag.moved ? "1" : "";
+    drag = null;
+  }
+  stage.addEventListener("pointerup", endDrag);
+  stage.addEventListener("pointercancel", endDrag);
+
+  stage.addEventListener("click", function (e) {
+    var el = e.target.closest(".node");
+    if (!el) return;
+    if (el.dataset.moved === "1") { el.dataset.moved = ""; return; }
+
+    var node = byId[el.dataset.id];
+    if (!node || !node.children.length) return;
+
+    node.collapsed = !node.collapsed;
+    relayout();
+  });
+
+  stage.addEventListener("dblclick", function (e) {
+    var el = e.target.closest(".node");
+    if (!el) return;
+    var node = byId[el.dataset.id];
+    if (!node) return;
+    node.dx = 0;
+    node.dy = 0;
+    relayout();
+  });
+
+  /* 拖拽时不要触发浏览器原生的链接/图片拖放 */
+  document.addEventListener("dragstart", function (e) {
+    if (e.target.closest(".node")) e.preventDefault();
+  });
+
+  /* =========================================================
+     8. 搜索
+     ========================================================= */
+  var search = document.getElementById("search");
+  var hitCount = document.getElementById("hit-count");
+
+  function expandAncestors(node) {
+    var p = node.parent;
+    while (p) {
+      p.collapsed = false;
+      p = p.parent;
+    }
+  }
+
+  function runSearch(q) {
+    hits = [];
+    var query = q.trim().toLowerCase();
+
+    nodes.forEach(function (n) {
+      var text = (n.label + " " + (n.sub || "")).toLowerCase();
+      var match = query && text.indexOf(query) >= 0;
+      n.el.classList.toggle("hit", !!match);
+      if (match) hits.push(n);
+    });
+
+    hitCount.textContent = query ? hits.length + " 个" : "";
+
+    if (hits.length) {
+      expandAncestors(hits[0]);
+      relayout();
+    }
+  }
+
+  search.addEventListener("input", function () {
+    hitIndex = -1;
+    runSearch(search.value);
+  });
+
+  search.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || !hits.length) return;
+    e.preventDefault();
+    hitIndex = (hitIndex + 1) % hits.length;
+    centerOn(hits[hitIndex]);
+  });
+
+  function centerOn(n) {
+    var vp = viewport.getBoundingClientRect();
+    view.x = vp.width / 2 - (n.px + n.w / 2) * view.k;
+    view.y = vp.height / 2 - (n.py + n.h / 2) * view.k;
+    applyView();
+    n.el.animate(
+      [{ transform: "scale(1)" }, { transform: "scale(1.06)" }, { transform: "scale(1)" }],
+      { duration: 320, easing: "ease-out" }
+    );
+  }
+
+  /* =========================================================
+     9. 工具条
+     ========================================================= */
+  document.getElementById("btn-fit").addEventListener("click", fit);
+
+  document.getElementById("btn-expand").addEventListener("click", function () {
+    nodes.forEach(function (n) { n.collapsed = false; });
+    relayout();
+    fit();
+  });
+
+  document.getElementById("btn-collapse").addEventListener("click", function () {
+    nodes.forEach(function (n) {
+      if (n !== root && n.children.length) n.collapsed = true;
+    });
+    relayout();
+    fit();
+  });
+
+  document.getElementById("btn-reset").addEventListener("click", function () {
+    nodes.forEach(function (n) {
+      n.collapsed = false;
+      n.dx = 0;
+      n.dy = 0;
+    });
+    nodes.forEach(function (n) {
+      if (n.depth >= 2 && n.children.length) n.collapsed = true;
+    });
+    relayout();
+    fitReadable();
+  });
+
+  document.getElementById("zoom-in").addEventListener("click", function () {
+    var r = viewport.getBoundingClientRect();
+    zoomAt(1.2, r.width / 2, r.height / 2);
+  });
+  document.getElementById("zoom-out").addEventListener("click", function () {
+    var r = viewport.getBoundingClientRect();
+    zoomAt(1 / 1.2, r.width / 2, r.height / 2);
+  });
+  document.getElementById("zoom-100").addEventListener("click", function () {
+    view.k = 1;
+    var b = bounds();
+    var r = viewport.getBoundingClientRect();
+    view.x = (r.width - b.w) / 2;
+    view.y = (r.height - b.h) / 2;
+    applyView();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "+" || e.key === "=") {
+      var r = viewport.getBoundingClientRect();
+      zoomAt(1.2, r.width / 2, r.height / 2);
+    } else if (e.key === "-") {
+      var r2 = viewport.getBoundingClientRect();
+      zoomAt(1 / 1.2, r2.width / 2, r2.height / 2);
+    } else if (e.key === "0") {
+      fit();
+    }
+  });
+
+  /* =========================================================
+     10. 导出 PNG
+     ========================================================= */
+  function renderToCanvas() {
+    var b = bounds();
+    var pad = 60;
+    var scale = 2;
+    var W = b.w + pad * 2;
+    var H = b.h + pad * 2;
+
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    var ctx = canvas.getContext("2d");
+    ctx.scale(scale, scale);
+
+    ctx.fillStyle = "#06080c";
+    ctx.fillRect(0, 0, W, H);
+
+    /* 连线 */
+    nodes.forEach(function (n) {
+      if (!n.visible || !n.parent || !n.parent.visible || n.parent.collapsed) return;
+      var p = n.parent;
+      var x1 = p.px + pad + p.w, y1 = p.py + pad + p.h / 2;
+      var x2 = n.px + pad, y2 = n.py + pad + n.h / 2;
+      var mx = (x1 + x2) / 2;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.bezierCurveTo(mx, y1, mx, y2, x2, y2);
+      ctx.strokeStyle = rgba(n.color, 0.5);
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    });
+
+    /* 节点 */
+    nodes.forEach(function (n) {
+      if (!n.visible) return;
+      drawNode(ctx, n, pad);
+    });
+
+    return canvas;
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapText(ctx, text, maxWidth, font) {
+    ctx.font = font;
+    var lines = [];
+    var line = "";
+    for (var i = 0; i < text.length; i++) {
+      var test = line + text[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = text[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  function drawNode(ctx, n, pad) {
+    var x = n.px + pad, y = n.py + pad;
+    var w = n.w, h = n.h;
+    var r = n.kind === "root" ? 14 : 11;
+
+    ctx.save();
+    roundRect(ctx, x, y, w, h, r);
+    ctx.fillStyle = n.kind === "root" ? "#101a22" : "#0e131b";
+    ctx.fill();
+    ctx.strokeStyle = rgba(n.color, n.kind === "leaf" ? 0.3 : 0.55);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    /* 左侧色条 */
+    roundRect(ctx, x + 8, y + 9, 4, h - 18, 2);
+    ctx.fillStyle = n.color;
+    ctx.fill();
+
+    var textX = x + 22;
+    var maxW = w - 34;
+    var fontSize = n.kind === "root" ? 20 : n.kind === "branch" ? 16 : n.kind === "topic" ? 13.5 : 12.8;
+    var font = (n.kind === "leaf" ? "" : "600 ") + fontSize + "px " + "system-ui, -apple-system, sans-serif";
+
+    ctx.fillStyle = n.kind === "leaf" ? "#c9d4e2" : "#e8eef7";
+    var lines = wrapText(ctx, n.label, maxW, font);
+    if (lines.length > 2) {
+      lines = lines.slice(0, 2);
+      lines[1] = lines[1].slice(0, Math.max(1, lines[1].length - 1)) + "…";
+    }
+    var lineH = fontSize * 1.5;
+    var totalH = lines.length * lineH;
+    var startY = y + (h - totalH) / 2 + fontSize;
+
+    lines.forEach(function (line, i) {
+      ctx.fillText(line, textX, startY + i * lineH);
+    });
+
+    if (n.sub) {
+      ctx.font = "11.5px system-ui, sans-serif";
+      ctx.fillStyle = "#8b97a8";
+      ctx.fillText(n.sub, textX, startY + totalH + 2);
+    }
+
+    ctx.restore();
+  }
+
+  document.getElementById("btn-png").addEventListener("click", function () {
+    var canvas = renderToCanvas();
+    var a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = "物理建模器-项目地图.png";
+    a.click();
+  });
+
+  document.getElementById("btn-print").addEventListener("click", function () {
+    var canvas = renderToCanvas();
+    var w = window.open("", "_blank");
+    if (!w) {
+      alert("浏览器拦截了新窗口，请允许弹窗后再试。");
+      return;
+    }
+    w.document.write(
+      '<title>项目地图 · 物理建模器</title>' +
+      '<style>body{margin:0;background:#fff}img{width:100%;display:block}</style>' +
+      '<img src="' + canvas.toDataURL("image/png") + '" alt="项目地图">'
+    );
+    w.document.close();
+    w.focus();
+    setTimeout(function () { w.print(); }, 500);
+  });
+
+  /* =========================================================
+     11. 状态面板（?stats=1）
+     ========================================================= */
+  function updateStats() {
+    if (!/[?&]stats/.test(location.search)) {
+      statsBox.hidden = true;
+      return;
+    }
+    var b = bounds();
+    var visible = nodes.filter(function (n) { return n.visible; }).length;
+    statsBox.hidden = false;
+    statsBox.textContent =
+      "节点总数 " + nodes.length + "\n" +
+      "可见节点 " + visible + "\n" +
+      "内容尺寸 " + Math.round(b.w) + " × " + Math.round(b.h) + "\n" +
+      "缩放 " + view.k.toFixed(2) + "×";
+  }
+
+  /* =========================================================
+     12. 启动
+     ========================================================= */
+  function init() {
+    var index = { v: 0 };
+    build(MAP, null, 0, "#dbe6f2", index);
+    root = nodes[0];
+
+    /* 默认收起二级主题，先给一张可读的全景；点节点或「展开全部」再展开 */
+    nodes.forEach(function (n) {
+      if (n.depth >= 2 && n.children.length) n.collapsed = true;
+    });
+
+    /* ?expand=1 直接全展开，便于截图与演示 */
+    if (/[?&]expand/.test(location.search)) {
+      nodes.forEach(function (n) { n.collapsed = false; });
+    }
+
+    createElements();
+    relayout();
+    fitReadable();
+    updateStats();
+  }
+
+  window.addEventListener("resize", function () {
+    applyView();
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>
