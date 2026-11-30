@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#06080c" />
+  <meta name="description" content="粘贴物理/数学题目，自动抽取参数、生成可运行的 2D 物理模型，并给出解题过程。本地打开即可使用。" />
+  <title>物理建模器 · 从题目到可运行模型</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2306080c'/%3E%3Crect x='7' y='7' width='18' height='18' rx='5' fill='%2335e6d0'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="assets/css/site.css" />
+</head>
+<body>
+  <a class="skip-link" href="#problem-input">跳到题目输入框</a>
+
+  <!-- ================= 顶栏 ================= -->
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark" aria-hidden="true"></span>
+        物理建模器
+        <span class="brand-sub">题目 → 可运行模型</span>
+      </a>
+      <div class="topbar-actions">
+        <span class="engine-badge" id="engine-badge" title="解析引擎状态">本地解析</span>
+        <button class="icon-btn" id="btn-settings" type="button" aria-haspopup="dialog">设置</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ================= 1. 导入区 ================= -->
+    <section class="import-section">
+      <div class="wrap">
+        <div class="import-row">
+          <button class="clear-btn" id="btn-clear" type="button" aria-label="清空题目" title="清空题目">✕</button>
+
+          <div class="import-box" id="import-box">
+            <label class="sr-only" for="problem-input">粘贴题目文字</label>
+            <textarea id="problem-input" rows="2" spellcheck="false"
+              placeholder="粘贴或输入题目，例如：小球以 20 m/s 的初速度从 10 m 高的平台水平抛出，不计空气阻力，求落地时的水平距离。"></textarea>
+            <div class="import-meta">
+              <span id="char-count">0 字</span>
+              <span id="import-status" class="import-status" role="status"></span>
+            </div>
+          </div>
+
+          <div class="import-side">
+            <button class="btn btn-ghost" id="btn-file" type="button" title="支持 .docx / .pdf / .txt / .md">
+              导入 Word/PDF
+            </button>
+            <input type="file" id="file-input" accept=".docx,.pdf,.txt,.md,application/pdf" hidden />
+            <button class="btn btn-primary" id="btn-generate" type="button">生成模型</button>
+          </div>
+        </div>
+
+        <div class="chips" id="chips" aria-live="polite"></div>
+
+        <div class="scenario-picker" id="scenario-picker" hidden>
+          <p class="picker-hint">没能确定题型，请选择一种，已识别的参数会保留：</p>
+          <div class="picker-buttons" id="picker-buttons"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 2. 工作区 ================= -->
+    <section class="workspace wrap" aria-label="模型与解答">
+      <!-- 左：模型 2/3 -->
+      <div class="model-pane">
+        <div class="canvas-wrap">
+          <canvas id="scene" width="900" height="560" aria-label="物理模型画布"></canvas>
+
+          <div class="canvas-toolbar">
+            <button class="tool-btn motion-only" id="btn-play" type="button" aria-label="播放">▶ 播放</button>
+            <button class="tool-btn motion-only" id="btn-reset" type="button">重置</button>
+            <label class="tool-select motion-only">
+              速度
+              <select id="speed-select">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+              </select>
+            </label>
+            <button class="tool-btn is-on motion-only" id="btn-vectors" type="button" aria-pressed="true">矢量</button>
+            <button class="tool-btn is-on motion-only" id="btn-trail" type="button" aria-pressed="true">轨迹</button>
+            <span class="canvas-tag" id="canvas-tag">未生成</span>
+          </div>
+
+          <div class="canvas-empty" id="canvas-empty">
+            <strong>还没有模型</strong>
+            <span>在上方粘贴一道物理题，然后点「生成模型」。</span>
+          </div>
+        </div>
+
+        <!-- 时间轴 -->
+        <div class="timeline">
+          <div class="timeline-head">
+            <span class="timeline-mode" id="timeline-mode-label">时间轴</span>
+            <span class="time-readout"><b id="time-label">0.00</b> <span id="time-unit">s</span></span>
+            <span class="timeline-events" id="timeline-events"></span>
+          </div>
+          <input type="range" id="time-range" min="0" max="1" step="0.01" value="0" disabled />
+          <div class="timeline-foot">
+            <label class="field time-jump">
+              t =
+              <input type="number" id="time-input" value="0" step="0.01" min="0" disabled /> s
+            </label>
+            <label class="field motion-only">
+              循环区间
+              <input type="number" id="loop-start" value="0" step="0.01" min="0" disabled />
+              –
+              <input type="number" id="loop-end" value="0" step="0.01" min="0" disabled /> s
+            </label>
+          </div>
+        </div>
+
+        <!-- 数据条 -->
+        <div class="data-strip" id="data-strip" aria-live="off">
+          <span class="data-empty">生成模型后显示实时数据</span>
+        </div>
+
+        <!-- 小图表 -->
+        <div class="chart-row">
+          <div class="chart-tabs" id="chart-tabs" role="group" aria-label="曲线类型"></div>
+          <canvas id="chart" width="900" height="150" aria-label="运动曲线图"></canvas>
+          <p class="chart-note" id="chart-note"></p>
+        </div>
+      </div>
+
+      <!-- 右：解答 1/3 -->
+      <aside class="solution-pane" id="solution-pane" aria-label="解答过程">
+        <div class="solution-empty" id="solution-empty">
+          <strong>解答区</strong>
+          <span>生成模型后，这里同步给出已知、所求与推导步骤。</span>
+        </div>
+        <div class="solution-body" id="solution-body" hidden></div>
+      </aside>
+    </section>
+
+    <!-- ================= 3. 示例题库 ================= -->
+    <section class="section samples-section">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">SAMPLES</p>
+          <h2>示例题库</h2>
+          <p class="section-desc">点一张卡片直接载入题目并生成模型，用来熟悉工具能做什么。</p>
+        </header>
+        <div class="sample-grid" id="sample-grid"></div>
+      </div>
+    </section>
+
+    <!-- ================= 4. 支持范围 ================= -->
+    <section class="section section-alt">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">SCOPE</p>
+          <h2>支持范围与限制</h2>
+        </header>
+        <div class="scope-grid">
+          <div class="scope-card">
+            <h3>目前能自动建模</h3>
+            <ul>
+              <li>匀变速直线运动与刹车问题</li>
+              <li>斜面滑块（含动摩擦因数）</li>
+              <li>平抛 / 斜抛运动</li>
+              <li>弹簧振子（简谐运动）</li>
+              <li>匀速圆周运动</li>
+              <li>一元函数图像：极值、交点、切线</li>
+            </ul>
+          </div>
+          <div class="scope-card">
+            <h3>暂时做不到</h3>
+            <ul>
+              <li>电磁、热学、光学等其它分支</li>
+              <li>多体碰撞、连接体等复杂系统</li>
+              <li>几何证明题的动态演示</li>
+              <li>扫描版 PDF 的文字识别（OCR）</li>
+              <li>「证明」类问题只识别、不推导</li>
+            </ul>
+          </div>
+          <div class="scope-card">
+            <h3>使用说明</h3>
+            <ul>
+              <li>全部计算在本机浏览器完成，不上传题目</li>
+              <li>识别不到题型时会让你手动选一次</li>
+              <li>缺少的参数会用默认值并明确标注</li>
+              <li>时间轴可停在任意时刻，数据与图形同步</li>
+              <li>AI 增强为可选项，需在「设置」里填 Key</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>© <span id="year">2026</span> 物理建模器 · 本地运行，题目不出本机</p>
+      <p><a href="mindmap.html">项目地图</a> · <a href="#top">回到顶部 ↑</a></p>
+    </div>
+  </footer>
+
+  <!-- ================= 设置弹窗 ================= -->
+  <div class="modal" id="settings-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <h2 id="settings-title">解析设置</h2>
+      <p class="modal-desc">
+        默认使用本地规则解析，完全离线。填入 DeepSeek API Key 后，会优先用大模型理解题目，
+        失败时自动退回本地解析。Key 只保存在本机浏览器里，只发给 <code>api.deepseek.com</code>。
+      </p>
+      <label class="field field-block">
+        API Key
+        <input type="password" id="api-key" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+      </label>
+      <p class="modal-note" id="modal-note"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btn-key-clear" type="button">清除 Key</button>
+        <button class="btn btn-primary" id="btn-key-save" type="button">保存</button>
+        <button class="btn btn-ghost" id="btn-key-close" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/js/core/units.js"></script>
+  <script src="assets/js/core/expr.js"></script>
+  <script src="assets/js/core/format.js"></script>
+  <script src="assets/js/parse/parse.js"></script>
+  <script src="assets/js/sim/scenarios.js"></script>
+  <script src="assets/js/sim/scene.js"></script>
+  <script src="assets/js/sim/chart.js"></script>
+  <script src="assets/js/io/docx.js"></script>
+  <script src="assets/js/io/pdf.js"></script>
+  <script src="assets/js/io/llm.js"></script>
+  <script src="assets/js/samples.js"></script>
+  <script src="assets/js/app.js"></script>
+  <script src="assets/js/selftest.js"></script>
+</body>
+</html>
